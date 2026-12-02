@@ -336,9 +336,17 @@ Return Value:
 			// ProbeForRead(FromAddress, BufferSize, sizeof(CHAR));
 		}
 
+		//
+		// Attached to FromProcess, so the per-page validity check must
+		// cover InVa (the read source) - not OutVa, which lives in the
+		// ToProcess address space and would always-fail or coincidentally
+		// -succeed here. The subsequent RtlCopyMemory reads from InVa, so
+		// probing OutVa left the real source unvalidated.
+		//
+
 		for (PageOffset = 0; PageOffset < PAGE_ROUND_UP(AmountToMove); PageOffset += PAGE_SIZE)
 		{
-			if (!MmIsAddressValid(RtlAddOffsetToPointer(OutVa, PageOffset)))
+			if (!MmIsAddressValid(RtlAddOffsetToPointer(InVa, PageOffset)))
 			{
 				ExceptionAddressConfirmed = TRUE;
 				goto BadAddress;
