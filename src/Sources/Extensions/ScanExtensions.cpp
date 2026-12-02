@@ -55,6 +55,16 @@ NTSTATUS CkTryFindPattern(CONST PVOID InBaseAddress, SIZE_T InSize, CONST CHAR* 
 
 			case '?':
 			{
+				//
+				// Bounded against the fixed-size SignatureBytes[] stack buffer so
+				// an overlong signature cannot overflow it; the value that just
+				// grew SignatureLength above the array size becomes our refusal
+				// path instead of a stack smash.
+				//
+
+				if (SignatureLength >= ARRAYSIZE(SignatureBytes))
+					return STATUS_BUFFER_OVERFLOW;
+
 				auto* Entry = &SignatureBytes[SignatureLength++];
 				Entry->Value = 0x00;
 				Entry->IsWildcard = TRUE;
@@ -66,9 +76,12 @@ NTSTATUS CkTryFindPattern(CONST PVOID InBaseAddress, SIZE_T InSize, CONST CHAR* 
 
 				break;
 			}
-			
+
 			default:
 			{
+				if (SignatureLength >= ARRAYSIZE(SignatureBytes))
+					return STATUS_BUFFER_OVERFLOW;
+
 				auto* Entry = &SignatureBytes[SignatureLength++];
 				Entry->Value = CkHexadecimalStringToByte(&InSignature[SignatureStep]);
 				Entry->IsWildcard = FALSE;
@@ -79,18 +92,25 @@ NTSTATUS CkTryFindPattern(CONST PVOID InBaseAddress, SIZE_T InSize, CONST CHAR* 
 		}
 	}
 
-	// 
+	//
 	// The signature cannot be bigger than the region of memory we are about to scan.
-	// 
-	
+	// Also refuse the empty-signature case so the loop below cannot return a
+	// spurious match on the very first byte of the region.
+	//
+
+	if (SignatureLength == 0)
+		return STATUS_INVALID_PARAMETER_3;
+
 	if (InSize < SignatureLength)
 		return STATUS_ARRAY_BOUNDS_EXCEEDED;
 
-	// 
-	// Loop through the memory region.
-	// 
+	//
+	// Loop through the memory region. The last valid starting offset is
+	// InSize - SignatureLength; a strict `X <` loop would stop one short and
+	// miss a pattern that sits at the very end of the region.
+	//
 
-	for (SIZE_T X = 0; X < InSize - SignatureLength; X++)
+	for (SIZE_T X = 0; X <= InSize - SignatureLength; X++)
 	{
 		// 
 		// Search for the pattern.
@@ -159,31 +179,33 @@ NTSTATUS CkTryFindPadding(CONST PVOID InBaseAddress, SIZE_T InSize, UINT8 InPadd
 	if (InSize < InPaddingLength)
 		return STATUS_ARRAY_BOUNDS_EXCEEDED;
 
-	// 
-	// Loop through the memory region.
-	// 
-	
-	for (SIZE_T X = 0; X < InSize - InPaddingLength; X++)
+	//
+	// Loop through the memory region. The last valid starting offset is
+	// InSize - InPaddingLength; a strict `X <` loop would stop one short and
+	// miss a padding run that ends on the very last byte of the region.
+	//
+
+	for (SIZE_T X = 0; X <= InSize - InPaddingLength; X++)
 	{
-		// 
+		//
 		// Search for the padding.
-		// 
+		//
 
 		for (SIZE_T Y = 0; Y < InPaddingLength; Y++)
 		{
-			// 
+			//
 			// Check if the bytes matches.
-			// 
+			//
 
 			const auto CurrentByte = *(UINT8*) RtlAddOffsetToPointer(InBaseAddress, X + Y);
 
 			if (CurrentByte != InPaddingByte)
 				break;
 
-			// 
+			//
 			// If this was the last byte for the scan...
-			// 
-			
+			//
+
 			if (Y == InPaddingLength - 1)
 			{
 				if (OutResult != nullptr)
@@ -227,11 +249,14 @@ NTSTATUS CkTryFindPaddingFromEnd(CONST PVOID InBaseAddress, SIZE_T InSize, UINT8
 	if (InSize < InPaddingLength)
 		return STATUS_ARRAY_BOUNDS_EXCEEDED;
 
-	// 
-	// Loop through the memory region.
-	// 
-	
-	for (SIZE_T X = InSize - InPaddingLength; X > 0 ; X--)
+	//
+	// Loop through the memory region. SIZE_T is unsigned, so iterating with a
+	// plain `X > 0` post-decrement would never visit X == 0 and miss a padding
+	// run that sits at the very start of the region. Use the (start + 1)
+	// / X-- idiom so the loop body sees X in [0, InSize - InPaddingLength].
+	//
+
+	for (SIZE_T X = InSize - InPaddingLength + 1; X-- > 0; )
 	{
 		// 
 		// Search for the padding.
