@@ -145,18 +145,29 @@ NTSTATUS PsGetProcessModules(CONST PEPROCESS InProcess, OUT RTL_PROCESS_MODULE_I
 		NumberOfEntries++;
 	}
 
-	// 
+	//
 	// Allocate memory for the output.
-	// 
-	
-	RTL_PROCESS_MODULE_INFORMATION* ModuleEntries = (RTL_PROCESS_MODULE_INFORMATION*) CkAllocatePool(NonPagedPoolNx, NumberOfEntries * sizeof(RTL_PROCESS_MODULE_INFORMATION));
+	//
+
+	RTL_PROCESS_MODULE_INFORMATION* ModuleEntries = NumberOfEntries != 0
+		? (RTL_PROCESS_MODULE_INFORMATION*) CkAllocatePool(NonPagedPoolNx, NumberOfEntries * sizeof(RTL_PROCESS_MODULE_INFORMATION))
+		: nullptr;
 
 	if (ModuleEntries == nullptr)
-		return STATUS_INSUFFICIENT_RESOURCES;
+	{
+		//
+		// We attached to the target process above; returning without
+		// detaching here would leave this kernel thread stuck in the
+		// target's address space and poison every later attach it makes.
+		//
 
-	// 
+		KeUnstackDetachProcess(&ApcState);
+		return NumberOfEntries != 0 ? STATUS_INSUFFICIENT_RESOURCES : STATUS_NO_MORE_ENTRIES;
+	}
+
+	//
 	// Copy the entries to the buffer.
-	// 
+	//
 
 	ULONG CurrentEntryIdx = 0;
 
