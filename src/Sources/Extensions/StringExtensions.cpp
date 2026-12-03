@@ -369,13 +369,38 @@ CHAR* RtlFindString(CONST CHAR* InString, CONST CHAR* InSearchedString, BOOLEAN 
 {
 	if (InCaseInsensitive)
 	{
+		//
+		// Null-terminate both copies before handing them to strstr - the old
+		// code copied StringLength bytes into a (StringLength + 1)-byte
+		// allocation and never wrote the trailing zero, so strstr walked
+		// past the buffer. Also actually downcase them, since the whole
+		// point of the Lowercase* locals was case-insensitive comparison;
+		// without the RtlDowncaseString calls, the branch behaved exactly
+		// like the case-sensitive one.
+		//
+
 		SIZE_T StringLength = RtlStringLength(InString);
 		CHAR* LowercaseString = (CHAR*) ExAllocatePool(NonPagedPoolNx, StringLength + sizeof(CHAR));
+
+		if (LowercaseString == nullptr)
+			return nullptr;
+
 		RtlCopyMemory(LowercaseString, InString, StringLength);
-		
+		LowercaseString[StringLength] = '\0';
+		RtlDowncaseString(LowercaseString);
+
 		SIZE_T SubstringLength = RtlStringLength(InSearchedString);
 		CHAR* LowercaseSubstring = (CHAR*) ExAllocatePool(NonPagedPoolNx, SubstringLength + sizeof(CHAR));
+
+		if (LowercaseSubstring == nullptr)
+		{
+			ExFreePool(LowercaseString);
+			return nullptr;
+		}
+
 		RtlCopyMemory(LowercaseSubstring, InSearchedString, SubstringLength);
+		LowercaseSubstring[SubstringLength] = '\0';
+		RtlDowncaseString(LowercaseSubstring);
 
 		CHAR* Result = strstr(LowercaseString, LowercaseSubstring);
 
@@ -403,13 +428,40 @@ WCHAR* RtlFindString(CONST WCHAR* InString, CONST WCHAR* InSearchedString, BOOLE
 {
 	if (InCaseInsensitive)
 	{
+		//
+		// RtlStringLength returns the WCHAR count, so the byte allocation
+		// needs StringLength * sizeof(WCHAR) + sizeof(WCHAR) and the copy
+		// needs StringLength * sizeof(WCHAR); the old code passed the
+		// character count as both the allocation footer and the memcpy
+		// length, so half of the wide string was never copied and wcsstr
+		// read past the undersized buffer. Also actually downcase the
+		// copies, since the branch was silently case-sensitive before.
+		//
+
 		SIZE_T StringLength = RtlStringLength(InString);
-		WCHAR* LowercaseString = (WCHAR*) ExAllocatePool(NonPagedPoolNx, StringLength + sizeof(WCHAR));
-		RtlCopyMemory(LowercaseString, InString, StringLength);
-		
+		SIZE_T StringBytes = StringLength * sizeof(WCHAR);
+		WCHAR* LowercaseString = (WCHAR*) ExAllocatePool(NonPagedPoolNx, StringBytes + sizeof(WCHAR));
+
+		if (LowercaseString == nullptr)
+			return nullptr;
+
+		RtlCopyMemory(LowercaseString, InString, StringBytes);
+		LowercaseString[StringLength] = L'\0';
+		RtlDowncaseString(LowercaseString);
+
 		SIZE_T SubstringLength = RtlStringLength(InSearchedString);
-		WCHAR* LowercaseSubstring = (WCHAR*) ExAllocatePool(NonPagedPoolNx, SubstringLength + sizeof(WCHAR));
-		RtlCopyMemory(LowercaseSubstring, InSearchedString, SubstringLength);
+		SIZE_T SubstringBytes = SubstringLength * sizeof(WCHAR);
+		WCHAR* LowercaseSubstring = (WCHAR*) ExAllocatePool(NonPagedPoolNx, SubstringBytes + sizeof(WCHAR));
+
+		if (LowercaseSubstring == nullptr)
+		{
+			ExFreePool(LowercaseString);
+			return nullptr;
+		}
+
+		RtlCopyMemory(LowercaseSubstring, InSearchedString, SubstringBytes);
+		LowercaseSubstring[SubstringLength] = L'\0';
+		RtlDowncaseString(LowercaseSubstring);
 
 		WCHAR* Result = wcsstr(LowercaseString, LowercaseSubstring);
 
