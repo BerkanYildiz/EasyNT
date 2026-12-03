@@ -515,8 +515,19 @@ NTSTATUS PsGetProcessImageFilePath(CONST PEPROCESS InProcess, OUT WCHAR** OutPro
 	
 	if (PsGetProcessId(InProcess) == nullptr)
 	{
+		//
+		// CkAllocatePool returns nullptr on quota or low-memory; the
+		// previous code dereferenced it unconditionally in RtlCopyMemory
+		// and reported STATUS_SUCCESS to the caller with a NULL out
+		// pointer anyway.
+		//
+
 		constexpr WCHAR ProcessName[] = L"System Idle Process";
 		WCHAR* Pool = (WCHAR*) CkAllocatePool(NonPagedPoolNx, sizeof(ProcessName));
+
+		if (Pool == nullptr)
+			return STATUS_INSUFFICIENT_RESOURCES;
+
 		RtlCopyMemory(Pool, ProcessName, sizeof(ProcessName));
 		*OutProcessName = Pool;
 		return STATUS_SUCCESS;
@@ -525,6 +536,10 @@ NTSTATUS PsGetProcessImageFilePath(CONST PEPROCESS InProcess, OUT WCHAR** OutPro
 	{
 		constexpr WCHAR ProcessName[] = L"System Process";
 		WCHAR* Pool = (WCHAR*) CkAllocatePool(NonPagedPoolNx, sizeof(ProcessName));
+
+		if (Pool == nullptr)
+			return STATUS_INSUFFICIENT_RESOURCES;
+
 		RtlCopyMemory(Pool, ProcessName, sizeof(ProcessName));
 		*OutProcessName = Pool;
 		return STATUS_SUCCESS;
@@ -660,6 +675,21 @@ NTSTATUS PsGetProcessImageFileName(CONST PEPROCESS InProcess, OUT WCHAR** OutPro
 		FileName = (WCHAR*) RtlAddOffsetToPointer(FileName, sizeof(WCHAR));
 		CONST SIZE_T LengthOfFileName = RtlStringLength(FileName);
 		WCHAR* Pool = (WCHAR*) CkAllocatePool(NonPagedPoolNx, (LengthOfFileName + 2) * sizeof(WCHAR));
+
+		//
+		// On allocation failure the previous code invoked wcscpy_s on a
+		// nullptr destination (NULL deref kernel bugcheck), then handed
+		// the caller a NULL out pointer with STATUS_SUCCESS. Also release
+		// the full path we obtained above so the error path does not
+		// leak it.
+		//
+
+		if (Pool == nullptr)
+		{
+			CkFreePool(FullProcessFilePath);
+			return STATUS_INSUFFICIENT_RESOURCES;
+		}
+
 		wcscpy_s(Pool, LengthOfFileName + 1, FileName);
 		*OutProcessName = Pool;
 		CkFreePool(FullProcessFilePath);
@@ -668,7 +698,7 @@ NTSTATUS PsGetProcessImageFileName(CONST PEPROCESS InProcess, OUT WCHAR** OutPro
 	{
 		*OutProcessName = FullProcessFilePath;
 	}
-	
+
 	return STATUS_SUCCESS;
 }
 
