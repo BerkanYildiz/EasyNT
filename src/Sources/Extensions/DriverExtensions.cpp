@@ -118,16 +118,21 @@ NTSTATUS CkEnumerateDevicesOfDriver(CONST DRIVER_OBJECT* InDriverObject, bool(*I
 	{
 		ObfReferenceObject(CurrentDevice);
 		const auto SkipOtherEntries = InCallback(Idx, CurrentDevice);
+
+		//
+		// Snapshot NextDevice while we still hold the reference. Reading
+		// CurrentDevice->NextDevice after ObfDereferenceObject risked
+		// dereferencing freed memory if the driver was unloading and our
+		// reference was the last one - UAF on a concurrent teardown.
+		//
+
+		DEVICE_OBJECT* NextDevice = CurrentDevice->NextDevice;
 		ObfDereferenceObject(CurrentDevice);
-		
+
 		if (SkipOtherEntries)
 			break;
 
-		// 
-		// Move onto the next entry.
-		// 
-
-		CurrentDevice = CurrentDevice->NextDevice;
+		CurrentDevice = NextDevice;
 
 		if (CurrentDevice == nullptr)
 			break;
