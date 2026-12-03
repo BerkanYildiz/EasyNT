@@ -211,24 +211,32 @@ NTSTATUS CkEnumerateDeviceStack(DEVICE_OBJECT* InDeviceObject, bool(*InCallback)
 
 	ULONG Idx = 0;
 
-	for (auto* CurrentDevice = HighestDevice; CurrentDevice != nullptr; CurrentDevice = IoGetLowerDeviceObject(CurrentDevice))
+	for (auto* CurrentDevice = HighestDevice; CurrentDevice != nullptr; )
 	{
-		// 
-		// Execute the callback.
-		// 
+		//
+		// Snapshot the lower device before dropping our reference on
+		// CurrentDevice: IoGetLowerDeviceObject reads
+		// CurrentDevice->AttachedDevice, so if our ref was the last one
+		// and a concurrent remove freed it, stepping the loop with
+		// `IoGetLowerDeviceObject(CurrentDevice)` as the for-step would
+		// dereference freed memory.
+		//
 
+		auto* LowerDevice = IoGetLowerDeviceObject(CurrentDevice);
 		CONST BOOLEAN SkipOtherDevices = InCallback(Idx++, CurrentDevice);
-
-		// 
-		// Dereference the current device.
-		// 
 
 		ObDereferenceObject(CurrentDevice);
 
 		if (SkipOtherDevices)
+		{
+			if (LowerDevice != nullptr)
+				ObDereferenceObject(LowerDevice);
 			break;
+		}
+
+		CurrentDevice = LowerDevice;
 	}
-	
+
 	return STATUS_SUCCESS;
 }
 
