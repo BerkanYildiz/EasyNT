@@ -648,23 +648,44 @@ NTSTATUS RtlModuleFindExport(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 				break;
 			}
 
-			// 
+			//
 			// The function offsets points inside the exports directory,
 			// therefore it is a forwarded export/import and we need to parse it.
-			// 
-			
+			//
+
 			auto* const ForwardName = (CHAR*) RtlAddOffsetToPointer(InBaseAddress, OffsetToFunction);
 			auto  const ForwardNameLength = RtlStringLength(ForwardName);
 			auto* const SplitPoint = strchr(ForwardName, '.');
+
+			//
+			// A forwarder with no '.' in its name (a malformed or stripped
+			// export) sent NULL through strchr; the old `SplitPoint + 1`
+			// then handed address 0x1 to RtlStringLength and bugchecked.
+			// Stop looking when the format is wrong instead.
+			//
+
+			if (SplitPoint == nullptr)
+				break;
+
 			auto* const FunctionName = SplitPoint + 1;
 			auto  const ModuleNameLength = (SIZE_T) RtlSubOffsetFromPointer(SplitPoint, ForwardName);
 			auto  const FunctionNameLength = RtlStringLength(FunctionName);
 
-			// 
+			//
 			// Allocate memory for the module name and write to it.
-			// 
+			//
 
 			auto* ModuleName = (CHAR*) CkAllocatePool(NonPagedPoolNx, ModuleNameLength + sizeof(".ext"));
+
+			//
+			// CkAllocatePool can return nullptr; dereferencing it in
+			// RtlCopyMemory below would bugcheck the system under quota
+			// or low-memory pressure.
+			//
+
+			if (ModuleName == nullptr)
+				break;
+
 			RtlCopyMemory(ModuleName, ForwardName, ModuleNameLength);
 
 			// 
