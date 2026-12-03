@@ -9,8 +9,17 @@ NTSTATUS RtlThreadSleepInMicroseconds(LONGLONG InMicroseconds)
 	LARGE_INTEGER WaitTime;
 	WaitTime.QuadPart = RtlMicrosecondsTo100NanosecondsInterval(InMicroseconds);
 	WaitTime.QuadPart = RtlRelativeTime(WaitTime.QuadPart);
-	
-	return KeDelayExecutionThread(ExGetPreviousMode(), ExGetPreviousMode() == UserMode, &WaitTime);
+
+	//
+	// Snapshot the previous mode once: ExGetPreviousMode reads KTHREAD
+	// state that a mode-change APC can flip between two calls, so the
+	// previous `ExGetPreviousMode(), ExGetPreviousMode() == UserMode`
+	// pair could disagree and pass an Alertable value that did not
+	// match the WaitMode argument.
+	//
+
+	CONST KPROCESSOR_MODE WaitMode = ExGetPreviousMode();
+	return KeDelayExecutionThread(WaitMode, WaitMode == UserMode, &WaitTime);
 }
 
 /// <summary>
@@ -22,8 +31,9 @@ NTSTATUS RtlThreadSleepInMilliseconds(LONGLONG InMilliseconds)
 	LARGE_INTEGER WaitTime;
 	WaitTime.QuadPart = RtlMillisecondsTo100NanosecondsInterval(InMilliseconds);
 	WaitTime.QuadPart = RtlRelativeTime(WaitTime.QuadPart);
-	
-	return KeDelayExecutionThread(ExGetPreviousMode(), ExGetPreviousMode() == UserMode, &WaitTime);
+
+	CONST KPROCESSOR_MODE WaitMode = ExGetPreviousMode();
+	return KeDelayExecutionThread(WaitMode, WaitMode == UserMode, &WaitTime);
 }
 
 /// <summary>
@@ -36,5 +46,6 @@ NTSTATUS RtlThreadSleepInSeconds(LONGLONG InSeconds)
 	WaitTime.QuadPart = RtlSecondsTo100NanosecondsInterval(InSeconds);
 	WaitTime.QuadPart = RtlRelativeTime(WaitTime.QuadPart);
 
-	return KeDelayExecutionThread(ExGetPreviousMode(), ExGetPreviousMode() == UserMode, &WaitTime);
+	CONST KPROCESSOR_MODE WaitMode = ExGetPreviousMode();
+	return KeDelayExecutionThread(WaitMode, WaitMode == UserMode, &WaitTime);
 }
