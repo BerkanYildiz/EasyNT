@@ -45,9 +45,9 @@ CONST UINT8 Hashset[] =
 /// <param name="InHexadecimalString">The hexadecimal string.</param>
 UINT8 CkHexadecimalStringToByte(CONST CHAR* InHexadecimalString)
 {
-	// 
+	//
 	// Verify the passed parameter.
-	// 
+	//
 
 	if (InHexadecimalString == nullptr)
 		return 0x00;
@@ -56,11 +56,16 @@ UINT8 CkHexadecimalStringToByte(CONST CHAR* InHexadecimalString)
 		InHexadecimalString[1] == 0)
 		return 0x00;
 
-	// 
-	// Convert the hexadecimal value.
-	// 
-	
-	return (UINT8) (Hashset[InHexadecimalString[0]] << 4) | Hashset[InHexadecimalString[1]];
+	//
+	// Promote each CHAR to UINT8 before indexing Hashset: CHAR is signed
+	// on MSVC and an extended-ASCII input (0x80..0xFF) would otherwise
+	// sign-extend to a negative integer and read Hashset[<negative>],
+	// an out-of-bounds kernel read below the array's base.
+	//
+
+	CONST UINT8 HighNibble = Hashset[(UINT8) InHexadecimalString[0]];
+	CONST UINT8 LowNibble = Hashset[(UINT8) InHexadecimalString[1]];
+	return (UINT8) ((HighNibble << 4) | LowNibble);
 }
 
 /// <summary>
@@ -69,9 +74,9 @@ UINT8 CkHexadecimalStringToByte(CONST CHAR* InHexadecimalString)
 /// <param name="InHexadecimalString">The hexadecimal unicode string.</param>
 UINT8 CkHexadecimalStringToByte(CONST WCHAR* InHexadecimalString)
 {
-	// 
+	//
 	// Verify the passed parameter.
-	// 
+	//
 
 	if (InHexadecimalString == nullptr)
 		return 0x00;
@@ -80,9 +85,18 @@ UINT8 CkHexadecimalStringToByte(CONST WCHAR* InHexadecimalString)
 		InHexadecimalString[1] == 0)
 		return 0x00;
 
-	// 
-	// Convert the hexadecimal value.
-	// 
-	
-	return (UINT8) (Hashset[InHexadecimalString[0]] << 4) | Hashset[InHexadecimalString[1]];
+	//
+	// WCHAR is unsigned 16-bit so non-ASCII code points (U+0100 and up)
+	// would index past the 256-byte Hashset array, reading unrelated
+	// kernel memory. Reject anything outside the Hashset's range before
+	// indexing.
+	//
+
+	CONST WCHAR High = InHexadecimalString[0];
+	CONST WCHAR Low = InHexadecimalString[1];
+
+	if (High >= ARRAYSIZE(Hashset) || Low >= ARRAYSIZE(Hashset))
+		return 0x00;
+
+	return (UINT8) ((Hashset[High] << 4) | Hashset[Low]);
 }
