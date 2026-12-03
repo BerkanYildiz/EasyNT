@@ -17,6 +17,15 @@ void RtlRandomBytes(void* OutBuffer, SIZE_T InNumberOfBytes)
 /// <param name="MaxValueExcluded">The maximum value (excluded) to be returned.</param>
 UINT8 RtlRandomByte(UINT8 MaxValueExcluded)
 {
+	//
+	// MaxValueExcluded == 0 would divide by zero and bugcheck the
+	// system (DIVIDE_BY_ZERO 0x12). The only useful value for a
+	// "random in [0, 0)" range is 0 itself.
+	//
+
+	if (MaxValueExcluded == 0)
+		return 0;
+
 	LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
 	return RtlRandomEx(&PerfCounter.LowPart) % MaxValueExcluded;
 }
@@ -35,6 +44,9 @@ UINT8 RtlRandomByte()
 /// <param name="MaxValueExcluded">The maximum value (excluded) to be returned.</param>
 UINT16 RtlRandomShort(UINT16 MaxValueExcluded)
 {
+	if (MaxValueExcluded == 0)
+		return 0;
+
 	LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
 	return RtlRandomEx(&PerfCounter.LowPart) % MaxValueExcluded;
 }
@@ -53,6 +65,9 @@ UINT16 RtlRandomShort()
 /// <param name="MaxValueExcluded">The maximum value (excluded) to be returned.</param>
 UINT32 RtlRandomInteger(UINT32 MaxValueExcluded)
 {
+	if (MaxValueExcluded == 0)
+		return 0;
+
 	LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
 	return RtlRandomEx(&PerfCounter.LowPart) % MaxValueExcluded;
 }
@@ -71,6 +86,9 @@ UINT32 RtlRandomInteger()
 /// <param name="MaxValueExcluded">The maximum value (excluded) to be returned.</param>
 UINT64 RtlRandomLong(UINT64 MaxValueExcluded)
 {
+	if (MaxValueExcluded == 0)
+		return 0;
+
 	if (MaxValueExcluded <= MAXUINT32)
 	{
 	FallbackInteger:
