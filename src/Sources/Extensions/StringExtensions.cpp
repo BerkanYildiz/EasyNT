@@ -537,11 +537,20 @@ BOOLEAN RtlStringContains(CONST WCHAR* InString, CONST WCHAR* InSearchedString, 
 /// <param name="InCaseInsensitive">Whether to check the casing of the character or not.</param>
 BOOLEAN RtlStringContains(CONST CHAR* InString, CHAR InSearchedCharacter, BOOLEAN InCaseInsensitive)
 {
+	//
+	// The previous body always downcased both operands, so the
+	// InCaseInsensitive argument was ignored: a case-sensitive caller
+	// still got "a" matching "A". Honour the flag now.
+	//
+
 	auto const StringLength = RtlStringLength(InString);
+	CONST CHAR SearchedCharacter = InCaseInsensitive ? RtlDowncaseChar(InSearchedCharacter) : InSearchedCharacter;
 
 	for (SIZE_T I = 0; I < StringLength; I++)
 	{
-		if (RtlDowncaseChar(InString[I]) == RtlDowncaseChar(InSearchedCharacter))
+		CONST CHAR CurrentCharacter = InCaseInsensitive ? RtlDowncaseChar(InString[I]) : InString[I];
+
+		if (CurrentCharacter == SearchedCharacter)
 			return TRUE;
 	}
 
@@ -556,11 +565,19 @@ BOOLEAN RtlStringContains(CONST CHAR* InString, CHAR InSearchedCharacter, BOOLEA
 /// <param name="InCaseInsensitive">Whether to check the casing of the character or not.</param>
 BOOLEAN RtlStringContains(CONST WCHAR* InString, WCHAR InSearchedCharacter, BOOLEAN InCaseInsensitive)
 {
+	//
+	// Mirror of the CHAR overload: honour InCaseInsensitive rather than
+	// always downcasing both sides.
+	//
+
 	auto const StringLength = RtlStringLength(InString);
+	CONST WCHAR SearchedCharacter = InCaseInsensitive ? RtlDowncaseChar(InSearchedCharacter) : InSearchedCharacter;
 
 	for (SIZE_T I = 0; I < StringLength; I++)
 	{
-		if (RtlDowncaseChar(InString[I]) == RtlDowncaseChar(InSearchedCharacter))
+		CONST WCHAR CurrentCharacter = InCaseInsensitive ? RtlDowncaseChar(InString[I]) : InString[I];
+
+		if (CurrentCharacter == SearchedCharacter)
 			return TRUE;
 	}
 
