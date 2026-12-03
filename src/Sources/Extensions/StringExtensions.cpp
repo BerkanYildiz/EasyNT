@@ -336,12 +336,22 @@ BOOLEAN RtlEqualString(CONST CHAR* InLeftString, CONST WCHAR* InRightString, BOO
 	STRING LeftStringToConvert;
 	RtlInitAnsiString(&LeftStringToConvert, InLeftString);
 
+	//
+	// RtlAnsiStringToUnicodeString can fail (allocation failure or
+	// characters outside the current OEM codepage). The old code ignored
+	// the return and handed an uninitialised UNICODE_STRING to
+	// RtlEqualUnicodeString, which would dereference LeftString.Buffer -
+	// typically NULL on failure, so a hard fault.
+	//
+
 	UNICODE_STRING LeftString;
-	RtlAnsiStringToUnicodeString(&LeftString, &LeftStringToConvert, TRUE);
+
+	if (NT_ERROR(RtlAnsiStringToUnicodeString(&LeftString, &LeftStringToConvert, TRUE)))
+		return FALSE;
 
 	UNICODE_STRING RightString;
 	RtlInitUnicodeString(&RightString, InRightString);
-	
+
 	auto const Result = RtlEqualUnicodeString(&LeftString, &RightString, InCaseInsensitive);
 	RtlFreeUnicodeString(&LeftString);
 	return Result;
@@ -357,12 +367,20 @@ BOOLEAN RtlEqualString(CONST WCHAR* InLeftString, CONST CHAR* InRightString, BOO
 {
 	UNICODE_STRING LeftString;
 	RtlInitUnicodeString(&LeftString, InLeftString);
-	
+
 	STRING RightStringToConvert;
 	RtlInitAnsiString(&RightStringToConvert, InRightString);
 
+	//
+	// See the mirror-image CHAR*/WCHAR* overload: an unchecked
+	// RtlAnsiStringToUnicodeString failure left RightString.Buffer
+	// NULL and the subsequent equality check would hard fault on it.
+	//
+
 	UNICODE_STRING RightString;
-	RtlAnsiStringToUnicodeString(&RightString, &RightStringToConvert, TRUE);
+
+	if (NT_ERROR(RtlAnsiStringToUnicodeString(&RightString, &RightStringToConvert, TRUE)))
+		return FALSE;
 
 	auto const Result = RtlEqualUnicodeString(&LeftString, &RightString, InCaseInsensitive);
 	RtlFreeUnicodeString(&RightString);
@@ -599,10 +617,15 @@ BOOLEAN RtlUnicodeStringStartsWith(CONST UNICODE_STRING* InString, CONST WCHAR* 
 /// <param name="InString">The string.</param>
 BOOLEAN RtlVerifyAnsiString(CONST ANSI_STRING* InString)
 {
+	//
+	// ANSI_STRING::Length is a byte count where every byte is one CHAR,
+	// so an odd Length is perfectly valid. The old parity checks were a
+	// copy-paste from RtlVerifyUnicodeString (where each WCHAR is two
+	// bytes) and rejected ordinary strings of odd length.
+	//
+
 	if (InString == nullptr ||
 		InString->Buffer == nullptr ||
-		InString->Length % 2 != 0 ||
-		InString->MaximumLength % 2 != 0 ||
 		InString->Length > InString->MaximumLength)
 	{
 		return false;
