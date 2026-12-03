@@ -73,11 +73,42 @@ NTSTATUS CkGetFileBuffer(UNICODE_STRING InFilePath, OUT PVOID* OutFileBuffer, OU
 		return Status;
 	}
 
-	// 
-	// Try to allocate memory to store the file's content.
-	// 
+	//
+	// Guard against file sizes that would misbehave downstream. A zero-
+	// byte file turned into a 0-byte CkAllocatePool, which returns NULL
+	// and faked STATUS_INSUFFICIENT_RESOURCES to the caller. A file
+	// larger than ULONG_MAX was silently truncated by the (ULONG) cast
+	// on ZwReadFile below, leaving the caller believing they read the
+	// full EndOfFile while actually holding only the low 4 GB.
+	//
 
-	auto* FileBuffer = CkAllocatePool(NonPagedPoolNx, (SIZE_T) FileInformation.EndOfFile.QuadPart);
+	CONST LONGLONG FileSize = FileInformation.EndOfFile.QuadPart;
+
+	if (FileSize < 0)
+	{
+		ZwClose(FileHandle);
+		return STATUS_FILE_INVALID;
+	}
+
+	if ((ULONGLONG) FileSize > (ULONGLONG) ULONG_MAX)
+	{
+		ZwClose(FileHandle);
+		return STATUS_FILE_TOO_LARGE;
+	}
+
+	if (FileSize == 0)
+	{
+		ZwClose(FileHandle);
+		*OutFileBuffer = nullptr;
+		*OutFileSize = 0;
+		return STATUS_SUCCESS;
+	}
+
+	//
+	// Try to allocate memory to store the file's content.
+	//
+
+	auto* FileBuffer = CkAllocatePool(NonPagedPoolNx, (SIZE_T) FileSize);
 
 	if (FileBuffer == nullptr)
 	{
@@ -85,14 +116,14 @@ NTSTATUS CkGetFileBuffer(UNICODE_STRING InFilePath, OUT PVOID* OutFileBuffer, OU
 		return STATUS_INSUFFICIENT_RESOURCES;
 	}
 
-	// 
+	//
 	// Read the file's content.
-	// 
+	//
 
 	LARGE_INTEGER ByteOffset;
 	ByteOffset.QuadPart = 0;
-	
-	if (NT_ERROR(Status = ZwReadFile(FileHandle, NULL, NULL, NULL, &IoStatusBlock, FileBuffer, (ULONG) FileInformation.EndOfFile.QuadPart, &ByteOffset, NULL)))
+
+	if (NT_ERROR(Status = ZwReadFile(FileHandle, NULL, NULL, NULL, &IoStatusBlock, FileBuffer, (ULONG) FileSize, &ByteOffset, NULL)))
 	{
 		CkFreePool(FileBuffer);
 		ZwClose(FileHandle);
