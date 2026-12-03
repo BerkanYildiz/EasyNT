@@ -89,9 +89,9 @@ NTSTATUS CkFreeVirtualMemory(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 {
 	NTSTATUS Status = { };
 
-	// 
+	//
 	// Verify the passed parameters.
-	// 
+	//
 
 	if (InProcess == nullptr)
 		return STATUS_INVALID_PARAMETER_1;
@@ -99,15 +99,23 @@ NTSTATUS CkFreeVirtualMemory(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 	if (InBaseAddress == nullptr)
 		return STATUS_INVALID_PARAMETER_2;
 
-	if (InNumberOfBytes == 0)
+	//
+	// InNumberOfBytes == 0 is the required form for MEM_RELEASE (where
+	// ZwFreeVirtualMemory releases the whole original reservation), so
+	// the previous blanket rejection turned every MEM_RELEASE caller
+	// into a silent STATUS_INVALID_PARAMETER_3 leak. Only reject zero
+	// for MEM_DECOMMIT, which does need a size.
+	//
+
+	if (InNumberOfBytes == 0 && InFreeType != MEM_RELEASE)
 		return STATUS_INVALID_PARAMETER_3;
 
 	if (InFreeType == 0)
 		return STATUS_INVALID_PARAMETER_4;
 
-	// 
+	//
 	// Open a handle to the process.
-	// 
+	//
 
 	auto* Handle = ZwCurrentProcess();
 
@@ -115,16 +123,19 @@ NTSTATUS CkFreeVirtualMemory(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 		if (NT_ERROR(Status = ObOpenObjectByPointer(InProcess, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, GENERIC_ALL, *PsProcessType, KernelMode, &Handle)))
 			return Status;
 
-	// 
-	// Zero the virtual memory.
-	// 
+	//
+	// Zero the virtual memory before releasing it. Skip MEM_RELEASE:
+	// the region may be a reservation (or part reservation, part
+	// commit) and writing into an uncommitted page would fault. For
+	// MEM_DECOMMIT the caller promises the range is committed.
+	//
 
-	if (InNumberOfBytes != 0)
+	if (InFreeType != MEM_RELEASE)
 		CkZeroVirtualMemory(InProcess, InBaseAddress, InNumberOfBytes);
-	
-	// 
+
+	//
 	// Release the virtual memory.
-	// 
+	//
 
 	auto* VirtualAddress = InBaseAddress;
 	auto  VirtualSize = InFreeType == MEM_RELEASE ? 0 : InNumberOfBytes;
