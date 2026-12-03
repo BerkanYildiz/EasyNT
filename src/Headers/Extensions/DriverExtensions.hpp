@@ -79,16 +79,21 @@ NTSTATUS CkEnumerateDevicesOfDriver(CONST DRIVER_OBJECT* InDriverObject, TContex
 	{
 		ObfReferenceObject(CurrentDevice);
 		const auto SkipOtherEntries = InCallback(Idx, CurrentDevice, InContext);
+
+		//
+		// Snapshot NextDevice while we still hold the reference, same
+		// reasoning as the non-templated overload: reading
+		// CurrentDevice->NextDevice after ObfDereferenceObject risked
+		// a UAF on a concurrent driver-unload teardown.
+		//
+
+		DEVICE_OBJECT* NextDevice = CurrentDevice->NextDevice;
 		ObfDereferenceObject(CurrentDevice);
-		
+
 		if (SkipOtherEntries)
 			break;
 
-		// 
-		// Move onto the next entry.
-		// 
-
-		CurrentDevice = CurrentDevice->NextDevice;
+		CurrentDevice = NextDevice;
 
 		if (CurrentDevice == nullptr)
 			break;
