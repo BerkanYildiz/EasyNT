@@ -107,8 +107,14 @@ UINT64 RtlRandomLong(UINT64 MaxValueExcluded)
 		CONST UINT64 NumberTwo = RtlRandomEx(&PerfCounter.LowPart + 1) % ModuleRest;
 		CONST UINT64 FinalNumber = NumberOne + NumberTwo;
 
+		//
+		// The contract says MaxValueExcluded is the UPPER BOUND EXCLUDED,
+		// so returning MaxValueExcluded itself on overflow violated it.
+		// Saturate to MaxValueExcluded - 1 instead.
+		//
+
 		if (FinalNumber >= MaxValueExcluded)
-			return MaxValueExcluded;
+			return MaxValueExcluded - 1;
 		else
 			return FinalNumber;
 	}
