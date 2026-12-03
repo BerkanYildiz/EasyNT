@@ -70,21 +70,26 @@ NTSTATUS PsGetProcesses(OUT SYSTEM_PROCESS_INFORMATION** OutProcessEntries, OPTI
         return Status;
 	}
 	
-	// 
-	// Count the number of processes in the list.
-	// 
+	//
+	// Count the number of processes in the list. The previous version
+	// walked `(SYSTEM_PROCESS_INFORMATION*) OutProcessEntries` - the
+	// caller's out-pointer itself - so NextEntryOffset was read from the
+	// caller's stack rather than from the buffer we just filled. Walk
+	// `ProcessEntries` (the local that ZwQuerySystemInformation wrote)
+	// instead.
+	//
 
 	if (OutNumberOfProcessEntries != nullptr)
 	{
 		ULONG NumberOfProcessEntries = 0;
 
-		for (auto* ProcessEntry = (SYSTEM_PROCESS_INFORMATION*) OutProcessEntries; ; ProcessEntry = (SYSTEM_PROCESS_INFORMATION*) RtlAddOffsetToPointer(ProcessEntry, ProcessEntry->NextEntryOffset))
+		for (auto* ProcessEntry = (SYSTEM_PROCESS_INFORMATION*) ProcessEntries; ; ProcessEntry = (SYSTEM_PROCESS_INFORMATION*) RtlAddOffsetToPointer(ProcessEntry, ProcessEntry->NextEntryOffset))
 		{
 			NumberOfProcessEntries++;
 
-			// 
+			//
 			// Check if this is the last entry in the list.
-			// 
+			//
 
 			if (ProcessEntry->NextEntryOffset == 0)
 				break;
