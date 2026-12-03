@@ -153,7 +153,17 @@ BOOLEAN RtlUnicodeStringNullOrEmptyOrWhiteSpace(CONST UNICODE_STRING* InString)
 	if (RtlUnicodeStringNullOrEmpty(InString))
 		return true;
 
-	for (SIZE_T I = 0; I < InString->Length; I++)
+	//
+	// UNICODE_STRING::Length is measured in bytes; Buffer[] is indexed in
+	// WCHARs. The old `I < InString->Length` loop ran twice the needed
+	// iterations and read past the valid wide characters into the
+	// trailing bytes of the string (and potentially past MaximumLength,
+	// since Length <= MaximumLength is the only guarantee), which could
+	// return false for a trailing-garbage string that is actually all
+	// whitespace, or read uninitialised slack space.
+	//
+
+	for (SIZE_T I = 0; I < InString->Length / sizeof(WCHAR); I++)
 	{
 		if (InString->Buffer[I] == L' ')
 			continue;

@@ -375,8 +375,16 @@ NTSTATUS PsGetProcessInformation(CONST CHAR* InProcessName, OUT SYSTEM_PROCESS_I
     RtlInitAnsiString(&ProcessNameToConvert, InProcessName);
 
     UNICODE_STRING ProcessName;
-	
-    if (NT_SUCCESS(RtlAnsiStringToUnicodeString(&ProcessName, &ProcessNameToConvert, TRUE)))
+
+	//
+	// Capture the conversion's NTSTATUS. The old `NT_SUCCESS(RtlAnsi...)`
+	// discarded it, so on failure Status retained its { } (== STATUS_SUCCESS)
+	// initialiser and the function reported success while leaving
+	// OutProcessInformation untouched - a false positive that callers would
+	// then act on.
+	//
+
+    if (NT_SUCCESS(Status = RtlAnsiStringToUnicodeString(&ProcessName, &ProcessNameToConvert, TRUE)))
     {
 		Status = PsGetProcessInformation(ProcessName, OutProcessInformation);
 		RtlFreeUnicodeString(&ProcessName);
