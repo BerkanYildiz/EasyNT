@@ -88,30 +88,37 @@ NTSTATUS CkEnumerateVirtualMemory(CONST PEPROCESS InProcess, TContext InContext,
 
 	ULONG Index = 0;
 	PVOID CurrentAddress = MM_LOWEST_USER_ADDRESS;
-	
+
 	while (CurrentAddress < MM_HIGHEST_USER_ADDRESS)
 	{
-		// 
+		//
 		// Query information about the memory region.
-		// 
-		
+		//
+
 		MEMORY_BASIC_INFORMATION MemoryInformation;
 
 		if (NT_ERROR(CkQueryVirtualMemory(InProcess, CurrentAddress, &MemoryInformation)))
 			break;
 
-		// 
+		//
 		// Execute the callback.
-		// 
+		//
 
 		auto const SkipOtherEntries = InCallback(Index++, &MemoryInformation, InContext);
 
 		if (SkipOtherEntries)
 			break;
 
-		// 
-		// Move onto the next region.
-		// 
+		//
+		// Move onto the next region. Belt-and-braces guard: a RegionSize
+		// of 0 from ZwQueryVirtualMemory is not expected, but if one ever
+		// slipped through (a VAD quirk, a kernel-side bug) the loop would
+		// never advance CurrentAddress and spin forever at DISPATCH-safe
+		// IRQL, taking the CPU with it. Stop instead.
+		//
+
+		if (MemoryInformation.RegionSize == 0)
+			break;
 
 		CurrentAddress = RtlAddOffsetToPointer(CurrentAddress, MemoryInformation.RegionSize);
 	}
@@ -181,14 +188,30 @@ NTSTATUS CkEnumerateVirtualMemoryInRange(CONST PEPROCESS InProcess, CONST PVOID 
 		if (SkipOtherEntries)
 			break;
 
-		// 
-		// Move onto the next region.
-		// 
+		//
+		// Move onto the next region. Belt-and-braces guard: a RegionSize
+		// of 0 would never advance CurrentAddress and spin the CPU. Also
+		// bail when RegionSize is smaller than the offset we are already
+		// into the region, which would wrap the subtraction into a huge
+		// SIZE_T and jump the walker far past UpperLimit.
+		//
+
+		if (MemoryInformation.RegionSize == 0)
+			break;
+
+		SIZE_T Stride = MemoryInformation.RegionSize;
 
 		if (CurrentAddress > MemoryInformation.BaseAddress)
-			CurrentAddress = RtlAddOffsetToPointer(CurrentAddress, MemoryInformation.RegionSize - (SIZE_T) RtlSubOffsetFromPointer(CurrentAddress, MemoryInformation.BaseAddress));
-		else
-			CurrentAddress = RtlAddOffsetToPointer(CurrentAddress, MemoryInformation.RegionSize);
+		{
+			CONST SIZE_T OffsetIntoRegion = (SIZE_T) RtlSubOffsetFromPointer(CurrentAddress, MemoryInformation.BaseAddress);
+
+			if (OffsetIntoRegion >= MemoryInformation.RegionSize)
+				break;
+
+			Stride = MemoryInformation.RegionSize - OffsetIntoRegion;
+		}
+
+		CurrentAddress = RtlAddOffsetToPointer(CurrentAddress, Stride);
 	}
 
 	return Index != 0 ? STATUS_SUCCESS : STATUS_NO_MORE_ENTRIES;
