@@ -127,16 +127,30 @@ NTSTATUS PsGetProcessModules(CONST PEPROCESS InProcess, OUT RTL_PROCESS_MODULE_I
 	if (Peb == nullptr)
 		return STATUS_PROCESS_IS_PROTECTED;
 
-	// 
+	//
 	// Attach to the target process.
-	// 
+	//
 
 	KAPC_STATE ApcState = { };
 	KeStackAttachProcess(InProcess, &ApcState);
 
-	// 
+	//
+	// Peb->Ldr is populated by ntdll after the process starts; a very
+	// young process (still inside Ki/Ps startup) or one that just had
+	// its Ldr torn down presents a NULL loader data pointer, which the
+	// subsequent list walk would then dereference inside the attached
+	// context and bugcheck.
+	//
+
+	if (Peb->Ldr == nullptr)
+	{
+		KeUnstackDetachProcess(&ApcState);
+		return STATUS_PROCESS_IS_PROTECTED;
+	}
+
+	//
 	// Calculate the number of entries in the list.
-	// 
+	//
 
 	ULONG NumberOfEntries = 0;
 
