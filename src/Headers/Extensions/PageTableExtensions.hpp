@@ -360,7 +360,15 @@ NTSTATUS CkEnumeratePteOfPde(CONST MMPDE* InPde, TContext InContext, void(*InCal
 		// Retrieve the PTE for this page.
 		// 
 
-		auto* PTE = (MMPDE*) MmGetVirtualForPhysical({ .QuadPart = (LONGLONG) (PFN_TO_PAGE(InPde->u.Hard.PageFrameNumber) + (PteIdx * sizeof(MMPTE))) });
+		//
+		// Cast to MMPTE* to match the callback's expected argument type;
+		// MMPDE and MMPTE happen to be structurally identical in current
+		// WDK headers so the mismatched cast compiled and worked, but any
+		// divergence between the two unions would silently misinterpret
+		// the bits handed to the callback.
+		//
+
+		auto* PTE = (MMPTE*) MmGetVirtualForPhysical({ .QuadPart = (LONGLONG) (PFN_TO_PAGE(InPde->u.Hard.PageFrameNumber) + (PteIdx * sizeof(MMPTE))) });
 
 		if (!MmIsAddressValid(PTE))
 			continue;
