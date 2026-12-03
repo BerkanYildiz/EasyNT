@@ -611,17 +611,27 @@ NTSTATUS RtlModuleFindExport(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 	BOOLEAN HasFoundFunction = FALSE;
 	PVOID FunctionAddress = nullptr;
 	
+	//
+	// The old loop iterated 0..NumberOfFunctions for both search modes
+	// and read ArrayOfOrdinals[I] / ArrayOfNames[I] in the loop header.
+	// Those parallel arrays only have NumberOfNames entries, so a DLL
+	// whose NumberOfFunctions > NumberOfNames (ordinal-only exports,
+	// a common export pattern) got an out-of-bounds read inside the
+	// mapped image on every iteration past NumberOfNames - even when
+	// searching by ordinal, where neither value is used. Dispatch on
+	// mode first, and only touch the parallel arrays in the name path.
+	// Also bound Ordinal against NumberOfFunctions before using it to
+	// index ArrayOfFunctions below.
+	//
+
+	auto  const SearchedOrdinal = (ULONG_PTR) InFunctionName;
+	auto  const SearchingByOrdinal = SearchedOrdinal <= 0xFFFF;
+
 	for (DWORD I = 0; I < ExportsDirectory->NumberOfFunctions; I++)
 	{
-		auto  const Ordinal = ArrayOfOrdinals[I];
-		auto  const OffsetToName = ArrayOfNames[I];
-		auto* const Name = (CHAR*) RtlAddOffsetToPointer(InBaseAddress, OffsetToName);
-		auto  const SearchedOrdinal = (ULONG_PTR) InFunctionName;
-		auto  const SearchingByOrdinal = SearchedOrdinal <= 0xFFFF;
-
-		// 
+		//
 		// If we are searching for an ordinal...
-		// 
+		//
 
 		if (SearchingByOrdinal)
 		{
@@ -631,27 +641,40 @@ NTSTATUS RtlModuleFindExport(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 				FunctionAddress = RtlAddOffsetToPointer(InBaseAddress, ArrayOfFunctions[I]);
 				break;
 			}
+
+			continue;
 		}
-		else
+
 		{
-			// 
+			//
 			// We are searching by name...
-			// 
-			
+			//
+
 			if (I >= ExportsDirectory->NumberOfNames)
 				break;
 
-			// 
+			auto  const Ordinal = ArrayOfOrdinals[I];
+			auto  const OffsetToName = ArrayOfNames[I];
+			auto* const Name = (CHAR*) RtlAddOffsetToPointer(InBaseAddress, OffsetToName);
+
+			//
 			// Check if the name matches.
-			// 
+			//
 
 			if (!RtlEqualString(Name, InFunctionName))
 				continue;
 
-			// 
-			// Get the offset to the function.
-			// 
-			
+			//
+			// Get the offset to the function. A malformed DLL could set
+			// ArrayOfOrdinals[I] >= NumberOfFunctions; indexing
+			// ArrayOfFunctions by that value would read past the exports
+			// table into the image's other data and treat the garbage as
+			// an RVA. Reject before dereferencing.
+			//
+
+			if ((ULONG) Ordinal >= ExportsDirectory->NumberOfFunctions)
+				break;
+
 			auto const OffsetToFunction = ArrayOfFunctions[Ordinal];
 
 			if (OffsetToFunction <  ExportsDirectoryDescriptor->VirtualAddress ||
