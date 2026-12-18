@@ -82,6 +82,24 @@ NTSTATUS CkTryFindPattern(CONST PVOID InBaseAddress, SIZE_T InSize, CONST CHAR* 
 				if (SignatureLength >= ARRAYSIZE(SignatureBytes))
 					return STATUS_BUFFER_OVERFLOW;
 
+				//
+				// A byte token is exactly two hex digits. A lone trailing digit
+				// ("48 8B 5") used to step over the terminator below and keep
+				// parsing whatever followed the string; a lone digit mid-string
+				// ("48 8 90") silently swallowed the separator as a nibble.
+				//
+
+				auto const IsHexadecimalDigit = [] (CHAR InCharacter) -> bool
+				{
+					return (InCharacter >= '0' && InCharacter <= '9') ||
+						   (InCharacter >= 'a' && InCharacter <= 'f') ||
+						   (InCharacter >= 'A' && InCharacter <= 'F');
+				};
+
+				if (!IsHexadecimalDigit(InSignature[SignatureStep]) ||
+					!IsHexadecimalDigit(InSignature[SignatureStep + 1]))
+					return STATUS_INVALID_PARAMETER_3;
+
 				auto* Entry = &SignatureBytes[SignatureLength++];
 				Entry->Value = CkHexadecimalStringToByte(&InSignature[SignatureStep]);
 				Entry->IsWildcard = FALSE;
@@ -330,7 +348,7 @@ NTSTATUS CkTryFindPatternInModuleExecutableSections(CONST PVOID InBaseAddress, C
 	// Enumerate the sections of the module.
 	// 
 
-	RtlEnumerateModuleSections<SCAN_CONTEXT*>(InBaseAddress, &ScanContext, [] (ULONG InIndex, IMAGE_SECTION_HEADER* InSectionHeader, SCAN_CONTEXT* InContext) -> bool
+	Status = RtlEnumerateModuleSections<SCAN_CONTEXT*>(InBaseAddress, &ScanContext, [] (ULONG InIndex, IMAGE_SECTION_HEADER* InSectionHeader, SCAN_CONTEXT* InContext) -> bool
 	{
 		// 
 		// Parse the section's characteristics.
@@ -378,6 +396,14 @@ NTSTATUS CkTryFindPatternInModuleExecutableSections(CONST PVOID InBaseAddress, C
 
 	if (OutResult != nullptr)
 		*OutResult = ScanContext.Result;
+
+	//
+	// A malformed image used to be reported as STATUS_NOT_FOUND, which a
+	// caller could not tell apart from the pattern simply being absent.
+	//
+
+	if (!NT_SUCCESS(Status))
+		return Status;
 
 	return ScanContext.Result != nullptr ? STATUS_SUCCESS : STATUS_NOT_FOUND;
 }
