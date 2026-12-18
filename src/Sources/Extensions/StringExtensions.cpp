@@ -592,6 +592,14 @@ BOOLEAN RtlStringContains(CONST WCHAR* InString, WCHAR InSearchedCharacter, BOOL
 /// <param name="InCaseInsensitive">Whether to check the casing of every characters or not.</param>
 BOOLEAN RtlStringStartsWith(CONST CHAR* InString, CONST CHAR* InSubstring, BOOLEAN InCaseInsensitive)
 {
+	//
+	// RtlFindString returns nullptr for "not found", which compared equal to
+	// a nullptr InString and reported a match for any substring.
+	//
+
+	if (InString == nullptr || InSubstring == nullptr)
+		return FALSE;
+
 	return RtlFindString(InString, InSubstring, InCaseInsensitive) == InString;
 }
 
@@ -603,6 +611,9 @@ BOOLEAN RtlStringStartsWith(CONST CHAR* InString, CONST CHAR* InSubstring, BOOLE
 /// <param name="InCaseInsensitive">Whether to check the casing of every characters or not.</param>
 BOOLEAN RtlStringStartsWith(CONST WCHAR* InString, CONST WCHAR* InSubstring, BOOLEAN InCaseInsensitive)
 {
+	if (InString == nullptr || InSubstring == nullptr)
+		return FALSE;
+
 	return RtlFindString(InString, InSubstring, InCaseInsensitive) == InString;
 }
 
@@ -614,7 +625,32 @@ BOOLEAN RtlStringStartsWith(CONST WCHAR* InString, CONST WCHAR* InSubstring, BOO
 /// <param name="InCaseInsensitive">Whether to check the casing of every characters or not.</param>
 BOOLEAN RtlAnsiStringStartsWith(CONST ANSI_STRING* InString, CONST CHAR* InSubstring, BOOLEAN InCaseInsensitive)
 {
-	return RtlFindString(InString->Buffer, InSubstring, InCaseInsensitive) == InString->Buffer;
+	//
+	// ANSI_STRING::Buffer is counted by Length and is neither guaranteed to
+	// be null-terminated nor non-NULL, so it must not go through
+	// RtlFindString (strstr), which read past Length - matching characters
+	// outside the string or faulting past the allocation.
+	//
+
+	if (InString == nullptr || InSubstring == nullptr)
+		return FALSE;
+
+	CONST SIZE_T StringLength = InString->Buffer != nullptr ? InString->Length / sizeof(CHAR) : 0;
+	CONST SIZE_T SubstringLength = RtlStringLength(InSubstring);
+
+	if (SubstringLength > StringLength)
+		return FALSE;
+
+	for (SIZE_T I = 0; I < SubstringLength; I++)
+	{
+		CONST CHAR LeftCharacter = InCaseInsensitive ? RtlDowncaseChar(InString->Buffer[I]) : InString->Buffer[I];
+		CONST CHAR RightCharacter = InCaseInsensitive ? RtlDowncaseChar(InSubstring[I]) : InSubstring[I];
+
+		if (LeftCharacter != RightCharacter)
+			return FALSE;
+	}
+
+	return TRUE;
 }
 
 /// <summary>
@@ -625,7 +661,31 @@ BOOLEAN RtlAnsiStringStartsWith(CONST ANSI_STRING* InString, CONST CHAR* InSubst
 /// <param name="InCaseInsensitive">Whether to check the casing of every characters or not.</param>
 BOOLEAN RtlUnicodeStringStartsWith(CONST UNICODE_STRING* InString, CONST WCHAR* InSubstring, BOOLEAN InCaseInsensitive)
 {
-	return RtlFindString(InString->Buffer, InSubstring, InCaseInsensitive) == InString->Buffer;
+	//
+	// See RtlAnsiStringStartsWith: compare within Length (a byte count)
+	// instead of treating the counted buffer as null-terminated. Fold with
+	// RtlDowncaseUnicodeChar, as the RtlFindString path used to.
+	//
+
+	if (InString == nullptr || InSubstring == nullptr)
+		return FALSE;
+
+	CONST SIZE_T StringLength = InString->Buffer != nullptr ? InString->Length / sizeof(WCHAR) : 0;
+	CONST SIZE_T SubstringLength = RtlStringLength(InSubstring);
+
+	if (SubstringLength > StringLength)
+		return FALSE;
+
+	for (SIZE_T I = 0; I < SubstringLength; I++)
+	{
+		CONST WCHAR LeftCharacter = InCaseInsensitive ? RtlDowncaseUnicodeChar(InString->Buffer[I]) : InString->Buffer[I];
+		CONST WCHAR RightCharacter = InCaseInsensitive ? RtlDowncaseUnicodeChar(InSubstring[I]) : InSubstring[I];
+
+		if (LeftCharacter != RightCharacter)
+			return FALSE;
+	}
+
+	return TRUE;
 }
 
 /// <summary>
