@@ -238,10 +238,24 @@ NTSTATUS CkGetFileSize(UNICODE_STRING InFilePath, OUT SIZE_T* OutFileSize)
 	ZwClose(FileHandle);
 
 	// 
+	// Same guards as CkGetFileBuffer: a negative EndOfFile is invalid, and
+	// on 32-bit targets a file larger than SIZE_T was silently truncated by
+	// the cast below while still returning STATUS_SUCCESS.
+	//
+
+	CONST LONGLONG FileSize = FileInformation.EndOfFile.QuadPart;
+
+	if (FileSize < 0)
+		return STATUS_FILE_INVALID;
+
+	if ((ULONGLONG) FileSize > (ULONGLONG) MAXSIZE_T)
+		return STATUS_FILE_TOO_LARGE;
+
+	// 
 	// Return the result.
 	// 
 
-	*OutFileSize = (SIZE_T) FileInformation.EndOfFile.QuadPart;
+	*OutFileSize = (SIZE_T) FileSize;
 	return STATUS_SUCCESS;
 }
 
