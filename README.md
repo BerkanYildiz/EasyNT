@@ -39,7 +39,7 @@ git clone https://github.com/BerkanYildiz/EasyNT.git
 
 ## Documentation
 
-Detailed documentation and examples can be found in the `/docs` directory.
+Every function is documented with XML doc comments in the headers under `src/Headers`.
 
 ## Contributing
 
