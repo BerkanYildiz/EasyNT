@@ -719,6 +719,15 @@ NTSTATUS PsTerminateProcess(CONST PEPROCESS InProcess, NTSTATUS InExitStatus)
 		return STATUS_INVALID_PARAMETER_1;
 
 	// 
+	// Terminating the calling thread's own process does not return, so the
+	// kernel handle opened below would never be closed - leaking the handle
+	// and the EPROCESS reference it holds. Use the pseudo-handle instead.
+	//
+
+	if (InProcess == PsGetCurrentProcess())
+		return ZwTerminateProcess(ZwCurrentProcess(), InExitStatus);
+
+	// 
 	// Open a handle to the process.
 	// 
 
