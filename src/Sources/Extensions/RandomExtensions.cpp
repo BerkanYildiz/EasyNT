@@ -1,14 +1,35 @@
 #include "../../Headers/EasyNT.h"
 
 /// <summary>
+/// Generates a random value covering the full 32-bit range.
+/// </summary>
+static UINT32 RtlpRandomFullInteger()
+{
+	//
+	// RtlRandomEx only returns values in [0, MAXLONG), i.e. 31 bits, so a
+	// single draw can never set bit 31. Combine two draws from one seed.
+	//
+
+	LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
+	CONST UINT32 HighBits = RtlRandomEx(&PerfCounter.LowPart);
+	CONST UINT32 LowBits = RtlRandomEx(&PerfCounter.LowPart);
+	return (HighBits << 16) ^ LowBits;
+}
+
+/// <summary>
 /// Generates a random bytes array of the given length.
 /// </summary>
 void RtlRandomBytes(void* OutBuffer, SIZE_T InNumberOfBytes)
 {
 	auto* Buffer = (UINT8*) OutBuffer;
 
+	//
+	// RtlRandomByte() excludes 0xFF, so every byte (and every RtlRandomUuid)
+	// was biased away from it. Take the low byte of a full-range draw.
+	//
+
 	for (SIZE_T I = 0; I < InNumberOfBytes; I++)
-		Buffer[I] = RtlRandomByte();
+		Buffer[I] = (UINT8) RtlpRandomFullInteger();
 }
 
 /// <summary>
@@ -68,8 +89,12 @@ UINT32 RtlRandomInteger(UINT32 MaxValueExcluded)
 	if (MaxValueExcluded == 0)
 		return 0;
 
-	LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
-	return RtlRandomEx(&PerfCounter.LowPart) % MaxValueExcluded;
+	//
+	// A single RtlRandomEx draw is capped at MAXLONG, so any bound above
+	// 2^31 could never be reached in its upper half.
+	//
+
+	return RtlpRandomFullInteger() % MaxValueExcluded;
 }
 
 /// <summary>
@@ -89,35 +114,18 @@ UINT64 RtlRandomLong(UINT64 MaxValueExcluded)
 	if (MaxValueExcluded == 0)
 		return 0;
 
+	//
+	// The old code summed two 31-bit RtlRandomEx draws, so the result was
+	// always below 2^32 no matter how large MaxValueExcluded was. Build a
+	// full 64-bit value and reduce it into the requested range instead.
+	//
+
 	if (MaxValueExcluded <= MAXUINT32)
-	{
-	FallbackInteger:
-		LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
-		return RtlRandomEx(&PerfCounter.LowPart) % MaxValueExcluded;
-	}
-	else
-	{
-		CONST UINT64 ModuleRest = MaxValueExcluded - MAXUINT32;
+		return RtlpRandomFullInteger() % MaxValueExcluded;
 
-		if (ModuleRest == 0)
-			goto FallbackInteger;
-
-		LARGE_INTEGER PerfCounter = KeQueryPerformanceCounter(nullptr);
-		CONST UINT64 NumberOne = RtlRandomEx(&PerfCounter.LowPart);
-		CONST UINT64 NumberTwo = RtlRandomEx(&PerfCounter.LowPart + 1) % ModuleRest;
-		CONST UINT64 FinalNumber = NumberOne + NumberTwo;
-
-		//
-		// The contract says MaxValueExcluded is the UPPER BOUND EXCLUDED,
-		// so returning MaxValueExcluded itself on overflow violated it.
-		// Saturate to MaxValueExcluded - 1 instead.
-		//
-
-		if (FinalNumber >= MaxValueExcluded)
-			return MaxValueExcluded - 1;
-		else
-			return FinalNumber;
-	}
+	CONST UINT64 HighPart = RtlpRandomFullInteger();
+	CONST UINT64 LowPart = RtlpRandomFullInteger();
+	return ((HighPart << 32) | LowPart) % MaxValueExcluded;
 }
 
 /// <summary>
