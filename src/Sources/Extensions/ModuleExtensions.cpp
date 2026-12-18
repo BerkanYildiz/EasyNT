@@ -213,11 +213,17 @@ NTSTATUS PsGetProcessModules(CONST PEPROCESS InProcess, OUT RTL_PROCESS_MODULE_I
 
 		if (NT_SUCCESS(RtlUnicodeStringToAnsiString(&AnsiPath, &ModuleEntry->FullDllName, FALSE)))
 		{
-			// 
-			// Calculate the offset to the filename.
-			// 
-			
-			SavedEntry->OffsetToFileName = AnsiPath.Length - (ModuleEntry->BaseDllName.Length / sizeof(WCHAR));
+			//
+			// Calculate the offset to the filename. BaseDllName lives in
+			// user-writable loader data and may be longer than the converted
+			// path; the unchecked subtraction then wrapped the USHORT and
+			// sent PsGetProcessModuleInformation reading far past FullPathName.
+			//
+
+			CONST USHORT BaseNameLength = (USHORT) (ModuleEntry->BaseDllName.Length / sizeof(WCHAR));
+
+			if (BaseNameLength <= AnsiPath.Length)
+				SavedEntry->OffsetToFileName = AnsiPath.Length - BaseNameLength;
 		}
 
 		++CurrentEntryIdx;
@@ -503,11 +509,14 @@ PIMAGE_SECTION_HEADER RtlModuleSectionHeaders(CONST PVOID InBaseAddress, OPTIONA
 	if (OutNumberOfSections != nullptr)
 		*OutNumberOfSections = NtHeaders->FileHeader.NumberOfSections;
 
-#if _WIN64
-	return (PIMAGE_SECTION_HEADER) RtlAddOffsetToPointer(NtHeaders, sizeof(IMAGE_NT_HEADERS64));
-#else
-	return (PIMAGE_SECTION_HEADER) RtlAddOffsetToPointer(NtHeaders, sizeof(IMAGE_NT_HEADERS32));
-#endif
+	//
+	// The section table follows the optional header, whose size is given by
+	// FileHeader.SizeOfOptionalHeader. Using the compile-time size of the
+	// native IMAGE_NT_HEADERS was 16 bytes off for every PE32 image on x64
+	// (e.g. 32-bit modules of WOW64 processes).
+	//
+
+	return (PIMAGE_SECTION_HEADER) RtlAddOffsetToPointer(&NtHeaders->OptionalHeader, NtHeaders->FileHeader.SizeOfOptionalHeader);
 }
 
 /// <summary>
@@ -547,8 +556,11 @@ NTSTATUS RtlModuleFindExport(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 	if (InFunctionName == nullptr)
 		return STATUS_INVALID_PARAMETER_3;
 
-	if (OutFunctionAddress == nullptr)
-		return STATUS_INVALID_PARAMETER_4;
+	//
+	// OutFunctionAddress is OPTIONAL (defaulted to nullptr in the header)
+	// so callers can test for an export's existence; it used to be
+	// rejected here, which made every such call fail.
+	//
 
 	// 
 	// Attach to the process.
@@ -601,7 +613,7 @@ NTSTATUS RtlModuleFindExport(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 
 	auto* const ExportsDirectory = (IMAGE_EXPORT_DIRECTORY*) RtlAddOffsetToPointer(InBaseAddress, ExportsDirectoryDescriptor->VirtualAddress);
 	auto* const ArrayOfFunctions = (ULONG*) RtlAddOffsetToPointer(InBaseAddress, ExportsDirectory->AddressOfFunctions);
-	auto* const ArrayOfOrdinals	= (SHORT*) RtlAddOffsetToPointer(InBaseAddress, ExportsDirectory->AddressOfNameOrdinals);
+	auto* const ArrayOfOrdinals	= (USHORT*) RtlAddOffsetToPointer(InBaseAddress, ExportsDirectory->AddressOfNameOrdinals);
 	auto* const ArrayOfNames = (ULONG*) RtlAddOffsetToPointer(InBaseAddress, ExportsDirectory->AddressOfNames);
 
 	// 
@@ -637,8 +649,31 @@ NTSTATUS RtlModuleFindExport(CONST PEPROCESS InProcess, CONST PVOID InBaseAddres
 		{
 			if (SearchedOrdinal == (ULONG_PTR) ExportsDirectory->Base + I)
 			{
+				auto const OffsetToFunction = ArrayOfFunctions[I];
+
+				//
+				// An RVA of zero is an unused ordinal slot; returning it made
+				// the module's base address look like the export.
+				//
+
+				if (OffsetToFunction == 0)
+					break;
+
+				//
+				// An RVA inside the exports directory is a forwarder string,
+				// not code. Forwarders are only resolved by name below, so
+				// refuse instead of returning the string as a function.
+				//
+
+				if (OffsetToFunction >= ExportsDirectoryDescriptor->VirtualAddress &&
+					OffsetToFunction <  ExportsDirectoryDescriptor->VirtualAddress + ExportsDirectoryDescriptor->Size)
+				{
+					Status = STATUS_NOT_SUPPORTED;
+					break;
+				}
+
 				HasFoundFunction = TRUE;
-				FunctionAddress = RtlAddOffsetToPointer(InBaseAddress, ArrayOfFunctions[I]);
+				FunctionAddress = RtlAddOffsetToPointer(InBaseAddress, OffsetToFunction);
 				break;
 			}
 
