@@ -684,6 +684,13 @@ NTSTATUS CkQueryVirtualMemory(CONST PEPROCESS InProcess, CONST PVOID InVirtualAd
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkEnumerateVirtualMemory(CONST PEPROCESS InProcess, ENUMERATE_VIRTUAL_MEMORY InCallback)
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
+
 	return CkEnumerateVirtualMemory<ENUMERATE_VIRTUAL_MEMORY>(InProcess, InCallback, [] (ULONG InIndex, MEMORY_BASIC_INFORMATION* InMemoryInformation, ENUMERATE_VIRTUAL_MEMORY InContext) -> bool
 	{
 		return InContext(InIndex, InMemoryInformation);
@@ -699,6 +706,13 @@ NTSTATUS CkEnumerateVirtualMemory(CONST PEPROCESS InProcess, ENUMERATE_VIRTUAL_M
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkEnumerateVirtualMemoryInRange(CONST PEPROCESS InProcess, CONST PVOID InBaseAddress, SIZE_T InNumberOfBytes, ENUMERATE_VIRTUAL_MEMORY InCallback)
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_4;
+
 	return CkEnumerateVirtualMemoryInRange<ENUMERATE_VIRTUAL_MEMORY>(InProcess, InBaseAddress, InNumberOfBytes, InCallback, [] (ULONG InIndex, MEMORY_BASIC_INFORMATION* InMemoryInformation, ENUMERATE_VIRTUAL_MEMORY InContext) -> bool
 	{
 		return InContext(InIndex, InMemoryInformation);

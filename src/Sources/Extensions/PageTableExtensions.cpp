@@ -91,6 +91,13 @@ NTSTATUS CkVirtualAddressTranslation(CONST PEPROCESS InProcess, CONST PVOID InVi
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkEnumeratePxeOfProcess(CONST PEPROCESS InProcess, void(*InCallback)(ULONG, MMPXE*))
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
+
 	return CkEnumeratePxeOfProcess<PVOID>(InProcess, InCallback, [] (ULONG InIdx, MMPXE* InPxe, PVOID InContext)
 	{
 		((void(*)(ULONG, MMPXE*)) InContext) (InIdx, InPxe);
@@ -104,6 +111,13 @@ NTSTATUS CkEnumeratePxeOfProcess(CONST PEPROCESS InProcess, void(*InCallback)(UL
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkEnumeratePpeOfPxe(CONST MMPXE* InPxe, void(*InCallback)(ULONG, MMPPE*))
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
+
 	return CkEnumeratePpeOfPxe<PVOID>(InPxe, InCallback, [] (ULONG InIdx, MMPPE* InPpe, PVOID InContext)
 	{
 		((void(*)(ULONG, MMPPE*)) InContext) (InIdx, InPpe);
@@ -117,6 +131,13 @@ NTSTATUS CkEnumeratePpeOfPxe(CONST MMPXE* InPxe, void(*InCallback)(ULONG, MMPPE*
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkEnumeratePdeOfPpe(CONST MMPPE* InPpe, void(*InCallback)(ULONG, MMPDE*))
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
+
 	return CkEnumeratePdeOfPpe<PVOID>(InPpe, InCallback, [] (ULONG InIdx, MMPDE* InPde, PVOID InContext)
 	{
 		((void(*)(ULONG, MMPDE*)) InContext) (InIdx, InPde);
@@ -130,6 +151,13 @@ NTSTATUS CkEnumeratePdeOfPpe(CONST MMPPE* InPpe, void(*InCallback)(ULONG, MMPDE*
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkEnumeratePteOfPde(CONST MMPDE* InPde, void(*InCallback)(ULONG, MMPTE*))
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
+
 	return CkEnumeratePteOfPde<PVOID>(InPde, InCallback, [] (ULONG InIdx, MMPTE* InPte, PVOID InContext)
 	{
 		((void(*)(ULONG, MMPTE*)) InContext) (InIdx, InPte);

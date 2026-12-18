@@ -8,6 +8,13 @@
 /// <param name="InCallback">The callback.</param>
 NTSTATUS CkScopePhysicalMemory(PHYSICAL_ADDRESS InPhysicalAddress, SIZE_T InNumberOfBytes, void(*InCallback)(PVOID, SIZE_T))
 {
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InCallback == nullptr)
+		return STATUS_INVALID_PARAMETER_3;
+
 	return CkScopePhysicalMemory<PVOID>(InPhysicalAddress, InNumberOfBytes, InCallback, [] (PVOID InBuffer, SIZE_T InNumberOfBytes, PVOID InContext)
 	{
 		((void(*)(PVOID, SIZE_T)) InContext) (InBuffer, InNumberOfBytes);
