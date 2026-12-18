@@ -62,11 +62,21 @@ NTSTATUS CkAllocateVirtualMemory(CONST PEPROCESS InProcess, SIZE_T InNumberOfByt
 
 	if (NT_SUCCESS(Status))
 	{
-		// 
-		// Zero the page(s).
-		// 
+		//
+		// Zero the page(s). Only committed, writable, non-guard pages can be
+		// written: zeroing a MEM_RESERVE-only range, or a commit made with a
+		// read-only / no-access / guard protection, faulted in kernel mode
+		// and bugchecked.
+		//
 
-		CkZeroVirtualMemory(InProcess, BaseAddress, NumberOfBytes);
+		CONST ULONG WritableProtections = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+
+		if ((InAllocationType & MEM_COMMIT) != 0 &&
+			(InProtection & WritableProtections) != 0 &&
+			(InProtection & PAGE_GUARD) == 0)
+		{
+			CkZeroVirtualMemory(InProcess, BaseAddress, NumberOfBytes);
+		}
 
 		// 
 		// Return the allocation address.
@@ -354,10 +364,14 @@ Return Value:
 		// -succeed here. The subsequent RtlCopyMemory reads from InVa, so
 		// probing OutVa left the real source unvalidated.
 		//
+		// Walk every page the range touches: an unaligned range spans one
+		// page more than PAGE_ROUND_UP(AmountToMove) / PAGE_SIZE, so the old
+		// loop never checked the last page and the copy faulted on it.
+		//
 
-		for (PageOffset = 0; PageOffset < PAGE_ROUND_UP(AmountToMove); PageOffset += PAGE_SIZE)
+		for (PageOffset = 0; PageOffset < ADDRESS_AND_SIZE_TO_SPAN_PAGES(InVa, AmountToMove) * PAGE_SIZE; PageOffset += PAGE_SIZE)
 		{
-			if (!MmIsAddressValid(RtlAddOffsetToPointer(InVa, PageOffset)))
+			if (!MmIsAddressValid(RtlAddOffsetToPointer(PAGE_ALIGN(InVa), PageOffset)))
 			{
 				ExceptionAddressConfirmed = TRUE;
 				goto BadAddress;
@@ -379,9 +393,9 @@ Return Value:
 			// ProbeForWrite(ToAddress, BufferSize, sizeof(CHAR));
 		}
 
-		for (PageOffset = 0; PageOffset < PAGE_ROUND_UP(AmountToMove); PageOffset += PAGE_SIZE)
+		for (PageOffset = 0; PageOffset < ADDRESS_AND_SIZE_TO_SPAN_PAGES(OutVa, AmountToMove) * PAGE_SIZE; PageOffset += PAGE_SIZE)
 		{
-			if (!MmIsAddressValid(RtlAddOffsetToPointer(OutVa, PageOffset)))
+			if (!MmIsAddressValid(RtlAddOffsetToPointer(PAGE_ALIGN(OutVa), PageOffset)))
 			{
 				ExceptionAddressConfirmed = TRUE;
 				goto BadAddress;
