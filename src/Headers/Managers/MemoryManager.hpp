@@ -36,7 +36,7 @@ PVOID CkAllocatePool(POOL_TYPE InPoolType, SIZE_T InNumberOfBytes);
 template <typename T>
 T* CkAllocatePoolWithTag(POOL_TYPE InPoolType, ULONG InTag)
 {
-	return (T*) CkAllocatePool(sizeof(T), InPoolType, InTag);
+	return (T*) CkAllocatePoolWithTag(InPoolType, sizeof(T), InTag);
 }
 
 /// <summary>
