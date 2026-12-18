@@ -14,7 +14,7 @@ NTSTATUS PsGetProcesses(OUT SYSTEM_PROCESS_INFORMATION** OutProcessEntries, OPTI
 	// 
 
 	if (OutProcessEntries == nullptr)
-		return STATUS_INVALID_PARAMETER_2;
+		return STATUS_INVALID_PARAMETER_1;
 
 	// 
 	// Retrieve the process entries.
@@ -118,6 +118,9 @@ NTSTATUS PsGetProcesses(UNICODE_STRING InProcessName, OUT SYSTEM_PROCESS_INFORMA
     
 	if (InProcessName.Buffer == nullptr)
 		return STATUS_INVALID_PARAMETER_1;
+
+	if (OutProcessEntries == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
 
 	// 
 	// Retrieve every process entries on this system.
@@ -654,6 +657,16 @@ NTSTATUS PsGetProcessImageFilePath(CONST PEPROCESS InProcess, OUT WCHAR** OutPro
 NTSTATUS PsGetProcessImageFileName(CONST PEPROCESS InProcess, OUT WCHAR** OutProcessName)
 {
 	NTSTATUS Status = { };
+
+	// 
+	// Verify the passed parameters.
+	// 
+
+	if (InProcess == nullptr)
+		return STATUS_INVALID_PARAMETER_1;
+
+	if (OutProcessName == nullptr)
+		return STATUS_INVALID_PARAMETER_2;
 
 	// 
 	// Retrieve the process's full image file path.
